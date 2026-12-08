@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Filter,
   MapPin,
+  Video,
   Search,
   SlidersHorizontal,
   Users,
@@ -250,6 +251,13 @@ export default function PublicIssues() {
                     >
                       {getStatusLabel(complaint.status)}
                     </span>
+
+                    {(complaint.beforeVideo?.url || complaint.afterVideo?.url) && (
+                      <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-lg bg-teal-700/90 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
+                        <Video size={12} />
+                        Video
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <div className="relative grid h-48 place-items-center bg-slate-100 dark:bg-slate-800">

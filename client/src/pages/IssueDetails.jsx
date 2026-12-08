@@ -12,6 +12,7 @@ import {
   Users,
   XCircle,
   Camera,
+  Video,
 } from "lucide-react";
 
 import api from "../lib/api";
@@ -457,8 +458,31 @@ async function postComment(e) {
               </p>
 
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Photo submitted by the citizen
+                {c.beforeVideo?.url
+                  ? "Photo and short video submitted by the citizen"
+                  : "Photo submitted by the citizen"}
               </p>
+
+              {c.beforeVideo?.url && (
+                <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-black">
+                  <div className="flex items-center gap-2 bg-slate-900 px-3 py-2 text-xs font-semibold text-white">
+                    <Video size={14} className="text-teal-400" />
+                    <span>Before short video</span>
+                    {typeof c.beforeVideo.duration === "number" && (
+                      <span className="ml-auto text-slate-300">
+                        {c.beforeVideo.duration}s
+                      </span>
+                    )}
+                  </div>
+                  <video
+                    src={c.beforeVideo.url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="max-h-72 w-full bg-black object-contain"
+                  />
+                </div>
+              )}
             </div>
 
           </div>
@@ -513,9 +537,32 @@ async function postComment(e) {
 
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {c.afterPhoto?.url
-                  ? "Photo uploaded by the administration"
+                  ? c.afterVideo?.url
+                    ? "Photo and short video uploaded by the administration"
+                    : "Photo uploaded by the administration"
                   : "Not available yet"}
               </p>
+
+              {c.afterVideo?.url && (
+                <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-black">
+                  <div className="flex items-center gap-2 bg-emerald-950 px-3 py-2 text-xs font-semibold text-white">
+                    <Video size={14} className="text-emerald-400" />
+                    <span>After short video</span>
+                    {typeof c.afterVideo.duration === "number" && (
+                      <span className="ml-auto text-emerald-200">
+                        {c.afterVideo.duration}s
+                      </span>
+                    )}
+                  </div>
+                  <video
+                    src={c.afterVideo.url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="max-h-72 w-full bg-black object-contain"
+                  />
+                </div>
+              )}
             </div>
 
           </div>

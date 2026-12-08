@@ -3,6 +3,7 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 const session = require("express-session");
 const MongoStore = require("connect-mongo").MongoStore;
+const multer = require("multer");
 
 require("dotenv").config();
 
@@ -90,6 +91,24 @@ app.use("/api", (_req, res) => {
 // Central error handler.
 app.use((err, _req, res, _next) => {
   console.error("Server error:", err);
+
+  if (err instanceof multer.MulterError) {
+    const message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? "Uploaded file is too large (max 5 MB for photo, 20 MB for short video)"
+        : err.message || "Invalid file upload";
+    return res.status(400).json({
+      success: false,
+      message,
+    });
+  }
+
+  if (err.status && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({
+      success: false,
+      message: err.message,
+    });
+  }
 
   res.status(500).json({
     success: false,

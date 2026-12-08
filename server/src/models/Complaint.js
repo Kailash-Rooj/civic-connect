@@ -20,7 +20,15 @@ const DUPLICATE_RADIUS_METERS = {
   "Drainage & Waterlogging": 100, "Other": 50
 };
 
-const imageSchema = new mongoose.Schema({ url: String, publicId: String }, { _id: false });
+const mediaSchema = new mongoose.Schema(
+  {
+    url: String,
+    publicId: String,
+    resourceType: { type: String, enum: ["image", "video"], default: "image" },
+    duration: { type: Number, default: null },
+  },
+  { _id: false }
+);
 const ratingSchema = new mongoose.Schema({ stars: { type: Number, min: 1, max: 5 }, feedback: { type: String, maxlength: 500 } }, { _id: false });
 
 const complaintSchema = new mongoose.Schema({
@@ -30,8 +38,10 @@ const complaintSchema = new mongoose.Schema({
   department: { type: String, required: true },
   description: { type: String, required: true, maxlength: 500 },
   location: { type: { type: String, enum: ["Point"], required: true }, coordinates: { type: [Number], required: true } },
-  beforePhoto: { type: imageSchema, required: true },
-  afterPhoto: { type: imageSchema, default: null },
+  beforePhoto: { type: mediaSchema, required: true },
+  beforeVideo: { type: mediaSchema, default: null },
+  afterPhoto: { type: mediaSchema, default: null },
+  afterVideo: { type: mediaSchema, default: null },
   resolutionNote: { type: String, maxlength: 500, default: "" },
   status: { type: String, enum: STATUS, default: "submitted", index: true },
   affectedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
