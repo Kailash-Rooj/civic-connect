@@ -38,7 +38,7 @@ const complaintSchema = new mongoose.Schema({
   department: { type: String, required: true },
   description: { type: String, required: true, maxlength: 500 },
   location: { type: { type: String, enum: ["Point"], required: true }, coordinates: { type: [Number], required: true } },
-  beforePhoto: { type: mediaSchema, required: true },
+  beforePhoto: { type: mediaSchema, default: null },
   beforeVideo: { type: mediaSchema, default: null },
   afterPhoto: { type: mediaSchema, default: null },
   afterVideo: { type: mediaSchema, default: null },
