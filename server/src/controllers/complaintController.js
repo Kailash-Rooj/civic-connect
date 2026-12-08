@@ -2,7 +2,11 @@ const mongoose = require("mongoose");
 const { Complaint, CATEGORIES, DEPARTMENTS, DUPLICATE_RADIUS_METERS } = require("../models/Complaint");
 const { User } = require("../models/User");
 const { isInWestBengal, validCoordinates } = require("../utils/geo");
-const { configured, uploadBuffer } = require("../utils/cloudinary");
+const { configured, uploadBuffer, deleteAsset } = require("../utils/cloudinary");
+
+const MAX_PHOTO_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_VIDEO_SIZE = 20 * 1024 * 1024; // 20 MB
+const MAX_VIDEO_DURATION_SECONDS = 35; // 30s UI cap + 5s encoding tolerance
 
 function clean(v) { return typeof v === "string" ? v.trim() : ""; }
 function publicComplaint(c, viewerId) {
@@ -11,25 +15,74 @@ function publicComplaint(c, viewerId) {
 }
 function publicQuery() { return { status: { $ne: "cancelled" } }; }
 
+function getUploadedFile(req, fieldName) {
+  if (req.files && Array.isArray(req.files[fieldName]) && req.files[fieldName][0]) {
+    return req.files[fieldName][0];
+  }
+  if (req.file && req.file.fieldname === fieldName) {
+    return req.file;
+  }
+  return null;
+}
+
 async function createComplaint(req, res, next) {
+  let uploadedPhoto = null;
+  let uploadedVideo = null;
   try {
     const category = clean(req.body.category), description = clean(req.body.description);
     const lat = Number(req.body.latitude), lng = Number(req.body.longitude);
+    const beforePhotoFile = getUploadedFile(req, "beforePhoto");
+    const beforeVideoFile = getUploadedFile(req, "beforeVideo");
+
     if (!CATEGORIES.includes(category)) return res.status(400).json({ success: false, message: "Invalid category" });
     if (!description || description.length > 500) return res.status(400).json({ success: false, message: "Description is required and must be at most 500 characters" });
     if (!validCoordinates(lat, lng) || !isInWestBengal(lat, lng)) return res.status(400).json({ success: false, message: "Complaint location must be inside West Bengal" });
-    if (!req.file) return res.status(400).json({ success: false, message: "Before photo is required" });
+    if (!beforePhotoFile) return res.status(400).json({ success: false, message: "Before photo is required" });
+    if (beforePhotoFile.size > MAX_PHOTO_SIZE) return res.status(400).json({ success: false, message: "Before photo must be 5 MB or smaller" });
+    if (beforeVideoFile && beforeVideoFile.size > MAX_VIDEO_SIZE) return res.status(400).json({ success: false, message: "Short video must be 20 MB or smaller" });
     if (!configured()) return res.status(503).json({ success: false, message: "Cloudinary is not configured" });
 
     const radius = DUPLICATE_RADIUS_METERS[category] || 50;
     const existing = await Complaint.findOne({ category, ...publicQuery(), location: { $near: { $geometry: { type: "Point", coordinates: [lng, lat] }, $maxDistance: radius } } }).sort({ createdAt: -1 });
     if (existing) return res.status(409).json({ success: false, duplicate: true, message: "A nearby active issue already exists", complaint: publicComplaint(existing, req.user._id) });
 
-    const uploaded = await uploadBuffer(req.file.buffer, "civicconnect/before");
+    uploadedPhoto = await uploadBuffer(beforePhotoFile.buffer, "civicconnect/before", { resourceType: "image" });
+    let beforeVideo = null;
+
+    if (beforeVideoFile) {
+      uploadedVideo = await uploadBuffer(beforeVideoFile.buffer, "civicconnect/before_videos", { resourceType: "video" });
+      if (typeof uploadedVideo.duration === "number" && uploadedVideo.duration > MAX_VIDEO_DURATION_SECONDS) {
+        await deleteAsset(uploadedVideo.public_id, "video");
+        await deleteAsset(uploadedPhoto.public_id, "image");
+        return res.status(400).json({ success: false, message: "Short video must be 30 seconds or less" });
+      }
+      beforeVideo = {
+        url: uploadedVideo.secure_url,
+        publicId: uploadedVideo.public_id,
+        resourceType: "video",
+        duration: typeof uploadedVideo.duration === "number" ? Math.round(uploadedVideo.duration) : null,
+      };
+    }
+
     const complaintId = `CC-${Date.now().toString(36).toUpperCase()}`;
-    const complaint = await Complaint.create({ complaintId, reporter: req.user._id, category, department: DEPARTMENTS[category], description, location: { type: "Point", coordinates: [lng, lat] }, beforePhoto: { url: uploaded.secure_url, publicId: uploaded.public_id }, affectedUsers: [req.user._id], affectedCount: 1 });
+    const complaint = await Complaint.create({
+      complaintId,
+      reporter: req.user._id,
+      category,
+      department: DEPARTMENTS[category],
+      description,
+      location: { type: "Point", coordinates: [lng, lat] },
+      beforePhoto: { url: uploadedPhoto.secure_url, publicId: uploadedPhoto.public_id, resourceType: "image" },
+      beforeVideo,
+      affectedUsers: [req.user._id],
+      affectedCount: 1,
+    });
     res.status(201).json({ success: true, complaint: publicComplaint(complaint, req.user._id) });
-  } catch (err) { next(err); }
+  } catch (err) {
+    if (uploadedPhoto?.public_id) await deleteAsset(uploadedPhoto.public_id, "image");
+    if (uploadedVideo?.public_id) await deleteAsset(uploadedVideo.public_id, "video");
+    next(err);
+  }
 }
 
 async function listPublic(req, res, next) {
@@ -112,16 +165,42 @@ async function adminList(req, res, next) {
   } catch (err) { next(err); }
 }
 async function adminUpdate(req, res, next) {
+  let uploadedPhoto = null;
+  let uploadedVideo = null;
   try {
     const c = await Complaint.findById(req.params.id);
     if (!c) return res.status(404).json({ success: false, message: "Complaint not found" });
     const status = clean(req.body.status);
     if (!["submitted", "in_progress", "resolved", "cancelled"].includes(status)) return res.status(400).json({ success: false, message: "Invalid status" });
     if (status === "resolved") {
-      if (!req.file) return res.status(400).json({ success: false, message: "After photo is required before resolving" });
+      const afterPhotoFile = getUploadedFile(req, "afterPhoto");
+      const afterVideoFile = getUploadedFile(req, "afterVideo");
+
+      if (!afterPhotoFile) return res.status(400).json({ success: false, message: "After photo is required before resolving" });
+      if (afterPhotoFile.size > MAX_PHOTO_SIZE) return res.status(400).json({ success: false, message: "After photo must be 5 MB or smaller" });
+      if (afterVideoFile && afterVideoFile.size > MAX_VIDEO_SIZE) return res.status(400).json({ success: false, message: "Short video must be 20 MB or smaller" });
       if (!configured()) return res.status(503).json({ success: false, message: "Cloudinary is not configured" });
-      const uploaded = await uploadBuffer(req.file.buffer, "civicconnect/after");
-      c.afterPhoto = { url: uploaded.secure_url, publicId: uploaded.public_id };
+
+      uploadedPhoto = await uploadBuffer(afterPhotoFile.buffer, "civicconnect/after", { resourceType: "image" });
+      let afterVideo = null;
+
+      if (afterVideoFile) {
+        uploadedVideo = await uploadBuffer(afterVideoFile.buffer, "civicconnect/after_videos", { resourceType: "video" });
+        if (typeof uploadedVideo.duration === "number" && uploadedVideo.duration > MAX_VIDEO_DURATION_SECONDS) {
+          await deleteAsset(uploadedVideo.public_id, "video");
+          await deleteAsset(uploadedPhoto.public_id, "image");
+          return res.status(400).json({ success: false, message: "Short video must be 30 seconds or less" });
+        }
+        afterVideo = {
+          url: uploadedVideo.secure_url,
+          publicId: uploadedVideo.public_id,
+          resourceType: "video",
+          duration: typeof uploadedVideo.duration === "number" ? Math.round(uploadedVideo.duration) : null,
+        };
+      }
+
+      c.afterPhoto = { url: uploadedPhoto.secure_url, publicId: uploadedPhoto.public_id, resourceType: "image" };
+      c.afterVideo = afterVideo;
       c.resolutionNote = clean(req.body.resolutionNote);
       c.resolvedAt = new Date();
     }
@@ -129,7 +208,11 @@ async function adminUpdate(req, res, next) {
     c.status = status;
     await c.save();
     res.json({ success: true, complaint: c });
-  } catch (err) { next(err); }
+  } catch (err) {
+    if (uploadedPhoto?.public_id) await deleteAsset(uploadedPhoto.public_id, "image");
+    if (uploadedVideo?.public_id) await deleteAsset(uploadedVideo.public_id, "video");
+    next(err);
+  }
 }
 
 module.exports = { createComplaint, listPublic, getOne, listMine, history, support, cancel, rate, deleteRating, adminList, adminUpdate };

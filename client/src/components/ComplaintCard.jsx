@@ -8,6 +8,7 @@ import {
   Clock3,
   ClipboardList,
   XCircle,
+  Video,
 } from "lucide-react";
 
 const statusConfig = {
@@ -80,11 +81,18 @@ export default function ComplaintCard({ complaint: c }) {
           {status.label}
         </div>
 
-        {/* CATEGORY */}
-        <div className="absolute bottom-4 left-4 right-4">
+        {/* CATEGORY & VIDEO BADGE */}
+        <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2">
           <span className="inline-block rounded-lg bg-black/40 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
             {c.category}
           </span>
+
+          {(c.beforeVideo?.url || c.afterVideo?.url) && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-teal-700/90 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
+              <Video size={12} />
+              Video
+            </span>
+          )}
         </div>
 
         {/* TOP RIGHT ARROW */}
