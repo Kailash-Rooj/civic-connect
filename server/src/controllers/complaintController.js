@@ -37,23 +37,37 @@ async function createComplaint(req, res, next) {
     if (!CATEGORIES.includes(category)) return res.status(400).json({ success: false, message: "Invalid category" });
     if (!description || description.length > 500) return res.status(400).json({ success: false, message: "Description is required and must be at most 500 characters" });
     if (!validCoordinates(lat, lng) || !isInWestBengal(lat, lng)) return res.status(400).json({ success: false, message: "Complaint location must be inside West Bengal" });
-    if (!beforePhotoFile) return res.status(400).json({ success: false, message: "Before photo is required" });
-    if (beforePhotoFile.size > MAX_PHOTO_SIZE) return res.status(400).json({ success: false, message: "Before photo must be 5 MB or smaller" });
-    if (beforeVideoFile && beforeVideoFile.size > MAX_VIDEO_SIZE) return res.status(400).json({ success: false, message: "Short video must be 20 MB or smaller" });
+    if (!beforePhotoFile && !beforeVideoFile) {
+      return res.status(400).json({ success: false, message: "Please capture at least one photo or short video" });
+    }
+    if (beforePhotoFile && beforePhotoFile.size > MAX_PHOTO_SIZE) {
+      return res.status(400).json({ success: false, message: "Before photo must be 5 MB or smaller" });
+    }
+    if (beforeVideoFile && beforeVideoFile.size > MAX_VIDEO_SIZE) {
+      return res.status(400).json({ success: false, message: "Short video must be 20 MB or smaller" });
+    }
     if (!configured()) return res.status(503).json({ success: false, message: "Cloudinary is not configured" });
 
     const radius = DUPLICATE_RADIUS_METERS[category] || 50;
     const existing = await Complaint.findOne({ category, ...publicQuery(), location: { $near: { $geometry: { type: "Point", coordinates: [lng, lat] }, $maxDistance: radius } } }).sort({ createdAt: -1 });
     if (existing) return res.status(409).json({ success: false, duplicate: true, message: "A nearby active issue already exists", complaint: publicComplaint(existing, req.user._id) });
 
-    uploadedPhoto = await uploadBuffer(beforePhotoFile.buffer, "civicconnect/before", { resourceType: "image" });
-    let beforeVideo = null;
+    let beforePhoto = null;
+    if (beforePhotoFile) {
+      uploadedPhoto = await uploadBuffer(beforePhotoFile.buffer, "civicconnect/before", { resourceType: "image" });
+      beforePhoto = {
+        url: uploadedPhoto.secure_url,
+        publicId: uploadedPhoto.public_id,
+        resourceType: "image",
+      };
+    }
 
+    let beforeVideo = null;
     if (beforeVideoFile) {
       uploadedVideo = await uploadBuffer(beforeVideoFile.buffer, "civicconnect/before_videos", { resourceType: "video" });
       if (typeof uploadedVideo.duration === "number" && uploadedVideo.duration > MAX_VIDEO_DURATION_SECONDS) {
         await deleteAsset(uploadedVideo.public_id, "video");
-        await deleteAsset(uploadedPhoto.public_id, "image");
+        if (uploadedPhoto?.public_id) await deleteAsset(uploadedPhoto.public_id, "image");
         return res.status(400).json({ success: false, message: "Short video must be 30 seconds or less" });
       }
       beforeVideo = {
@@ -72,7 +86,7 @@ async function createComplaint(req, res, next) {
       department: DEPARTMENTS[category],
       description,
       location: { type: "Point", coordinates: [lng, lat] },
-      beforePhoto: { url: uploadedPhoto.secure_url, publicId: uploadedPhoto.public_id, resourceType: "image" },
+      beforePhoto,
       beforeVideo,
       affectedUsers: [req.user._id],
       affectedCount: 1,

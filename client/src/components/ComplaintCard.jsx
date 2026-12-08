@@ -48,7 +48,7 @@ export default function ComplaintCard({ complaint: c }) {
       className="group block overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-teal-200 hover:shadow-xl"
     >
       {/* =====================================================
-          IMAGE
+          IMAGE OR VIDEO THUMBNAIL
       ====================================================== */}
       <div className="relative h-56 overflow-hidden bg-slate-100 dark:bg-slate-800">
 
@@ -58,6 +58,14 @@ export default function ComplaintCard({ complaint: c }) {
             alt={c.category}
             className="h-full w-full object-cover transition duration-700 ease-out group-hover:scale-105"
           />
+        ) : c.beforeVideo?.url ? (
+          <video
+            src={c.beforeVideo.url}
+            muted
+            playsInline
+            preload="metadata"
+            className="h-full w-full bg-black object-cover"
+          />
         ) : (
           <div className="flex h-full flex-col items-center justify-center text-slate-400 dark:text-slate-400">
             <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white dark:bg-slate-900 shadow-sm">
@@ -65,7 +73,7 @@ export default function ComplaintCard({ complaint: c }) {
             </div>
 
             <p className="mt-2 text-xs">
-              No image available
+              No media available
             </p>
           </div>
         )}

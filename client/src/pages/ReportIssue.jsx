@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Camera, RotateCcw, Trash2, Upload, Video } from "lucide-react";
+import { Camera, RotateCcw, Trash2, Video } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import MapPicker from "../components/MapPicker";
 import CameraCaptureModal from "../components/CameraCaptureModal";
@@ -10,8 +10,6 @@ import {
   MAX_VIDEO_SIZE,
   formatDuration,
   formatFileSize,
-  validatePhotoFile,
-  validateVideoFile,
 } from "../lib/mediaValidation";
 import { useTranslation } from "react-i18next";
 
@@ -57,12 +55,10 @@ export default function ReportIssue() {
 
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [photoError, setPhotoError] = useState("");
 
   const [videoFile, setVideoFile] = useState(null);
   const [videoPreview, setVideoPreview] = useState("");
   const [videoDuration, setVideoDuration] = useState(null);
-  const [videoError, setVideoError] = useState("");
 
   const [captureMode, setCaptureMode] = useState(null); // "photo" | "video" | null
 
@@ -73,7 +69,7 @@ export default function ReportIssue() {
   const [supporting, setSupporting] = useState(false);
   const [supportSuccess, setSupportSuccess] = useState(false);
 
-  // Create and clean up photo preview URL.
+  // Create and clean up captured photo preview URL.
   useEffect(() => {
     if (!photoFile) {
       setPhotoPreview("");
@@ -86,7 +82,7 @@ export default function ReportIssue() {
     return () => URL.revokeObjectURL(url);
   }, [photoFile]);
 
-  // Create and clean up video preview URL.
+  // Create and clean up recorded video preview URL.
   useEffect(() => {
     if (!videoFile) {
       setVideoPreview("");
@@ -99,47 +95,11 @@ export default function ReportIssue() {
     return () => URL.revokeObjectURL(url);
   }, [videoFile]);
 
-  function handlePhotoUpload(e) {
-    const selected = e.target.files?.[0];
-    e.target.value = "";
-    if (!selected) return;
-
-    const check = validatePhotoFile(selected);
-    if (!check.ok) {
-      setPhotoError(check.error);
-      return;
-    }
-
-    setPhotoError("");
-    setErr("");
-    setPhotoFile(selected);
-  }
-
-  async function handleVideoUpload(e) {
-    const selected = e.target.files?.[0];
-    e.target.value = "";
-    if (!selected) return;
-
-    const check = await validateVideoFile(selected);
-    if (!check.ok) {
-      setVideoError(check.error);
-      return;
-    }
-
-    setVideoError("");
-    setErr("");
-    setVideoFile(selected);
-    setVideoDuration(check.duration);
-  }
-
   function handleCameraCapture(capturedFile, duration) {
+    setErr("");
     if (captureMode === "photo") {
-      setPhotoError("");
-      setErr("");
       setPhotoFile(capturedFile);
     } else if (captureMode === "video") {
-      setVideoError("");
-      setErr("");
       setVideoFile(capturedFile);
       setVideoDuration(duration ?? null);
     }
@@ -164,16 +124,21 @@ export default function ReportIssue() {
       return setErr(t("errors.location"));
     }
 
-    if (!photoFile) {
-      return setErr(t("errors.photo"));
+    if (!photoFile && !videoFile) {
+      return setErr(
+        t(
+          "errors.media",
+          "Please capture a live photo, record a short video, or both."
+        )
+      );
     }
 
-    if (photoFile.size > MAX_PHOTO_SIZE) {
-      return setErr("Photo exceeds the 5 MB limit. Please select a smaller image.");
+    if (photoFile && photoFile.size > MAX_PHOTO_SIZE) {
+      return setErr("Photo exceeds the 5 MB limit. Please retake it.");
     }
 
     if (videoFile && videoFile.size > MAX_VIDEO_SIZE) {
-      return setErr("Short video exceeds the 20 MB limit. Please select a shorter clip.");
+      return setErr("Short video exceeds the 20 MB limit. Please record a shorter clip.");
     }
 
     setBusy(true);
@@ -186,7 +151,9 @@ export default function ReportIssue() {
       fd.append("description", description.trim());
       fd.append("latitude", location[0]);
       fd.append("longitude", location[1]);
-      fd.append("beforePhoto", photoFile);
+      if (photoFile) {
+        fd.append("beforePhoto", photoFile);
+      }
       if (videoFile) {
         fd.append("beforeVideo", videoFile);
       }
@@ -326,42 +293,51 @@ export default function ReportIssue() {
             <MapPicker value={location} onChange={setLocation} />
           </div>
 
-          {/* BEFORE PHOTO - CAMERA OR UPLOAD */}
+          {/* LIVE EVIDENCE - CAMERA ONLY (1 PHOTO, 1 SHORT VIDEO, OR BOTH) */}
           <div>
-            <label className="font-medium">{t("report.beforePhoto")}</label>
+            <label className="font-medium">
+              {t("report.evidence", "Live evidence (Photo, Short Video, or Both)")}
+            </label>
 
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              {t("report.photoHelp")}
+              {t(
+                "report.evidenceHelp",
+                `Capture a live photo (max 5 MB), record a short video (max ${MAX_VIDEO_DURATION}s, 20 MB), or both. Gallery uploads are not available.`
+              )}
             </p>
 
-            {!photoFile ? (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setCaptureMode("photo")}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white hover:bg-teal-900 dark:hover:bg-teal-700"
-                >
-                  <Camera size={18} />
-                  {t("report.openCamera", "Open Camera")}
-                </button>
+            {/* ACTION BUTTONS: ONLY OPEN CAMERA & RECORD VIDEO */}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setCaptureMode("photo")}
+                className="flex items-center justify-center gap-2 rounded-xl bg-teal-800 px-4 py-3 font-semibold text-white hover:bg-teal-900 dark:hover:bg-teal-700"
+              >
+                <Camera size={18} />
+                {photoFile
+                  ? t("report.retakePhoto", "Retake Photo")
+                  : t("report.openCamera", "Open Camera")}
+              </button>
 
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-4 py-3 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
-                  <Upload size={18} />
-                  {t("report.uploadPhoto", "Upload Photo")}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            ) : (
-              <div className="mt-3 rounded-xl bg-slate-50 dark:bg-slate-950 p-3 ring-1 ring-slate-200 dark:ring-slate-700">
+              <button
+                type="button"
+                onClick={() => setCaptureMode("video")}
+                className="flex items-center justify-center gap-2 rounded-xl border border-teal-700 dark:border-teal-500 bg-teal-50 dark:bg-teal-950/40 px-4 py-3 font-semibold text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/50"
+              >
+                <Video size={18} />
+                {videoFile
+                  ? t("report.rerecordVideo", "Re-record Video")
+                  : t("report.recordVideo", "Record Video")}
+              </button>
+            </div>
+
+            {/* CAPTURED PHOTO PREVIEW */}
+            {photoFile && (
+              <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-950 p-3 ring-1 ring-slate-200 dark:ring-slate-700">
                 {photoPreview && (
                   <img
                     src={photoPreview}
-                    alt="Selected civic issue"
+                    alt="Captured civic issue"
                     className="max-h-64 w-full rounded-lg object-contain"
                   />
                 )}
@@ -369,72 +345,39 @@ export default function ReportIssue() {
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                      Photo ready
+                      Photo captured successfully
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {photoFile.name} · {formatFileSize(photoFile.size)}
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setPhotoFile(null)}
-                    className="flex items-center gap-2 rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <RotateCcw size={15} />
-                    Change photo
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCaptureMode("photo")}
+                      className="flex items-center gap-1.5 rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <RotateCcw size={14} />
+                      Retake
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPhotoFile(null)}
+                      className="flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    >
+                      <Trash2 size={14} />
+                      Remove
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
 
-            {photoError && (
-              <p className="mt-2 text-sm text-red-600 dark:text-red-300">
-                {photoError}
-              </p>
-            )}
-          </div>
-
-          {/* BEFORE SHORT VIDEO - OPTIONAL (RECORD OR UPLOAD) */}
-          <div className="border-t border-slate-200 dark:border-slate-700 pt-6">
-            <div className="flex items-center gap-2">
-              <Video size={18} className="text-teal-700 dark:text-teal-300" />
-              <label className="font-medium">
-                {t("report.beforeVideo", "Short video (Optional)")}
-              </label>
-            </div>
-
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              {t(
-                "report.videoHelp",
-                `Add a short video clip along with the photo (max ${MAX_VIDEO_DURATION} seconds, 20 MB).`
-              )}
-            </p>
-
-            {!videoFile ? (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setCaptureMode("video")}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-teal-700 dark:border-teal-500 bg-teal-50 dark:bg-teal-950/40 px-4 py-3 font-semibold text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/50"
-                >
-                  <Video size={18} />
-                  {t("report.recordVideo", "Record Video")}
-                </button>
-
-                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-4 py-3 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
-                  <Upload size={18} />
-                  {t("report.uploadVideo", "Upload Video")}
-                  <input
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime,video/ogg"
-                    onChange={handleVideoUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            ) : (
-              <div className="mt-3 rounded-xl bg-slate-50 dark:bg-slate-950 p-3 ring-1 ring-slate-200 dark:ring-slate-700">
+            {/* RECORDED VIDEO PREVIEW */}
+            {videoFile && (
+              <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-950 p-3 ring-1 ring-slate-200 dark:ring-slate-700">
                 {videoPreview && (
                   <video
                     src={videoPreview}
@@ -447,7 +390,7 @@ export default function ReportIssue() {
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                      Short video ready
+                      Short video recorded successfully
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {videoFile.name} · {formatFileSize(videoFile.size)}
@@ -457,26 +400,35 @@ export default function ReportIssue() {
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVideoFile(null);
-                      setVideoDuration(null);
-                    }}
-                    className="flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40"
-                  >
-                    <Trash2 size={15} />
-                    Remove video
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCaptureMode("video")}
+                      className="flex items-center gap-1.5 rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <RotateCcw size={14} />
+                      Re-record
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoFile(null);
+                        setVideoDuration(null);
+                      }}
+                      className="flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    >
+                      <Trash2 size={14} />
+                      Remove
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
 
-            {videoError && (
-              <p className="mt-2 text-sm text-red-600 dark:text-red-300">
-                {videoError}
-              </p>
-            )}
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Submit 1 photo, 1 short video (up to {MAX_VIDEO_DURATION}s), or both.
+            </p>
           </div>
 
           {/* ERROR */}
